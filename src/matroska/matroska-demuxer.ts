@@ -21,6 +21,7 @@ import {
 	AacCodecInfo,
 	AUDIO_CODECS_WITH_DELTA_PACKETS,
 	AudioCodec,
+	SubtitleCodec,
 	DtsFourCc,
 	extractAudioCodecString,
 	extractColorSpace,
@@ -36,6 +37,7 @@ import { Input } from '../input';
 import { Logging } from '../logging';
 import {
 	InputAudioTrackBacking,
+	InputSubtitleTrackBacking,
 	InputTrackBacking,
 	InputVideoTrackBacking,
 } from '../input-track';
@@ -272,10 +274,15 @@ type InternalTrack = {
 			codecDescription: Uint8Array | null;
 			aacCodecInfo: AacCodecInfo | null;
 			dtsFormat: DtsFourCc | null;
+		}
+		| {
+			type: 'subtitle';
+			codec: SubtitleCodec | null;
 		};
 };
 type InternalVideoTrack = InternalTrack & { info: { type: 'video' } };
 type InternalAudioTrack = InternalTrack & { info: { type: 'audio' } };
+type InternalSubtitleTrack = InternalTrack & { info: { type: 'subtitle' } };
 
 const METADATA_ELEMENTS = [
 	{ id: EBMLId.SeekHead, flag: 'seekHeadSeen' },
@@ -1387,6 +1394,15 @@ export class MatroskaDemuxer extends Demuxer {
 						this.currentTrack.trackBacking = new MatroskaAudioTrackBacking(audioTrack);
 						this.currentSegment.tracks.push(this.currentTrack);
 						this.currentSegment.idToTrack.set(this.currentTrack.id, this.currentTrack);
+					} else if (this.currentTrack.info.type === 'subtitle') {
+						if (this.currentTrack.codecId === 'S_TEXT/WEBVTT') {
+							this.currentTrack.info.codec = 'webvtt';
+						}
+
+						const subtitleTrack = this.currentTrack as InternalSubtitleTrack;
+						this.currentTrack.trackBacking = new MatroskaSubtitleTrackBacking(subtitleTrack);
+						this.currentSegment.tracks.push(this.currentTrack);
+						this.currentSegment.idToTrack.set(this.currentTrack.id, this.currentTrack);
 					}
 				}
 
@@ -1434,6 +1450,11 @@ export class MatroskaDemuxer extends Demuxer {
 						codecDescription: null,
 						aacCodecInfo: null,
 						dtsFormat: null,
+					};
+				} else if (type === 0x11) {
+					this.currentTrack.info = {
+						type: 'subtitle',
+						codec: null,
 					};
 				}
 			}; break;
@@ -3148,5 +3169,29 @@ class MatroskaAudioTrackBacking extends MatroskaTrackBacking implements InputAud
 				description: this.internalTrack.info.codecDescription ?? undefined,
 			};
 		})();
+	}
+}
+
+class MatroskaSubtitleTrackBacking extends MatroskaTrackBacking implements InputSubtitleTrackBacking {
+	declare internalTrack: InternalSubtitleTrack;
+
+	constructor(internalTrack: InternalSubtitleTrack) {
+		super(internalTrack);
+	}
+
+	getType() {
+		return 'subtitle' as const;
+	}
+
+	override getCodec(): SubtitleCodec | null {
+		return this.internalTrack.info.codec;
+	}
+
+	async getDecoderConfig(): Promise<null> {
+		return null;
+	}
+
+	async getHasOnlyKeyPackets(): Promise<boolean> {
+		return true;
 	}
 }

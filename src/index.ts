@@ -252,6 +252,7 @@ export {
 	InputTrack,
 	InputVideoTrack,
 	InputAudioTrack,
+	InputSubtitleTrack,
 	type InputTrackQuery,
 	type FrameRateMetrics,
 	type FrameRateMetricsOptions,

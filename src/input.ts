@@ -10,6 +10,8 @@ import { Demuxer, DurationMetadataRequestOptions } from './demuxer';
 import { InputFormat, InputFormatOptions, validateInputFormatOptions } from './input-format';
 import {
 	InputAudioTrack,
+	InputSubtitleTrack,
+	InputSubtitleTrackBacking,
 	InputAudioTrackBacking,
 	InputTrack,
 	InputTrackBacking,
@@ -457,6 +459,15 @@ export class Input<S extends Source = Source> extends EventEmitter<InputEvents> 
 		return queryInputTracks(audioTracks, query);
 	}
 
+	/** Returns the list of all subtitle tracks of this input file. An optional query can be provided. */
+	async getSubtitleTracks(query?: InputTrackQuery<InputSubtitleTrack>): Promise<InputSubtitleTrack[]> {
+		query &&= toValidatedInputTrackQuery(query);
+
+		const tracks = await this.getTracks();
+		const subtitleTracks = tracks.filter((x): x is InputSubtitleTrack => x.isSubtitleTrack());
+		return queryInputTracks(subtitleTracks, query);
+	}
+
 	/**
 	 * Returns the primary video track of this input file, or null if there are no video tracks.
 	 *
@@ -522,7 +533,9 @@ export class Input<S extends Source = Source> extends EventEmitter<InputEvents> 
 		const type = backing.getType();
 		const track = type === 'video'
 			? new InputVideoTrack(this, backing as InputVideoTrackBacking)
-			: new InputAudioTrack(this, backing as InputAudioTrackBacking);
+			: type === 'audio'
+				? new InputAudioTrack(this, backing as InputAudioTrackBacking)
+				: new InputSubtitleTrack(this, backing as InputSubtitleTrackBacking);
 
 		this._backingToTrack.set(backing, track);
 		return track;

@@ -800,3 +800,92 @@ const concat = (...parts: Bytes[]) => {
 
 	return result;
 };
+
+test('Matroska subtitle track discovery and packet extraction', async () => {
+	const textEncoder = new TextEncoder();
+	const makeSubtitleTrackEntry = (trackNumber: number, codecId: string, language: string) => element(
+		EBMLId.TrackEntry,
+		element(EBMLId.TrackNumber, [trackNumber]),
+		element(EBMLId.TrackUID, [trackNumber]),
+		element(EBMLId.TrackType, [0x11]),
+		element(EBMLId.CodecID, ascii(codecId)),
+		element(EBMLId.Language, ascii(language)),
+		element(EBMLId.FlagDefault, [1]),
+	);
+	const makeTextBlock = (trackNumber: number, relativeTs: number, text: string) => concat(
+		[0x80 | trackNumber],
+		[(relativeTs >> 8) & 0xff, relativeTs & 0xff],
+		[0x00],
+		textEncoder.encode(text),
+	);
+
+	const bytes = concat(
+		element(
+			EBMLId.EBML,
+			element(EBMLId.DocType, ascii('matroska')),
+		),
+		element(
+			EBMLId.Segment,
+			element(
+				EBMLId.Info,
+				element(EBMLId.TimestampScale, bigEndian(1_000_000, 4)),
+			),
+			element(
+				EBMLId.Tracks,
+				makeSubtitleTrackEntry(1, 'S_TEXT/WEBVTT', 'eng'),
+				makeSubtitleTrackEntry(2, 'S_TEXT/UTF8', 'spa'),
+				makeSubtitleTrackEntry(3, 'S_TEXT/ASS', 'jpn'),
+			),
+			element(
+				EBMLId.Cluster,
+				element(EBMLId.Timestamp, bigEndian(1000, 2)),
+				element(
+					EBMLId.BlockGroup,
+					element(EBMLId.Block, makeTextBlock(1, 200, 'Hello WebVTT')),
+					element(EBMLId.BlockDuration, bigEndian(1500, 2)),
+				),
+				element(
+					EBMLId.BlockGroup,
+					element(EBMLId.Block, makeTextBlock(2, 500, 'Hola SRT')),
+					element(EBMLId.BlockDuration, bigEndian(2000, 2)),
+				),
+				element(
+					EBMLId.BlockGroup,
+					element(EBMLId.Block, makeTextBlock(3, 800, '0,0,Default,,0,0,0,,Konichiwa ASS')),
+					element(EBMLId.BlockDuration, bigEndian(2500, 2)),
+				),
+			),
+		),
+	);
+
+	using input = new Input({
+		source: new BufferSource(bytes),
+		formats: [MATROSKA],
+	});
+
+	const subTracks = await input.getSubtitleTracks();
+	expect(subTracks).toHaveLength(3);
+	expect(subTracks[0]!.isSubtitleTrack()).toBe(true);
+	expect(await subTracks[0]!.getCodec()).toBe('webvtt');
+	expect(await subTracks[0]!.getInternalCodecId()).toBe('S_TEXT/WEBVTT');
+	expect(await subTracks[1]!.getCodec()).toBeNull();
+	expect(await subTracks[1]!.getInternalCodecId()).toBe('S_TEXT/UTF8');
+	expect(await subTracks[2]!.getInternalCodecId()).toBe('S_TEXT/ASS');
+
+	const vttSink = new EncodedPacketSink(subTracks[0]!);
+	const vttPacket = await vttSink.getFirstPacket();
+	expect(vttPacket).not.toBeNull();
+	expect(vttPacket!.timestamp).toBeCloseTo(1.2, 3);
+	expect(vttPacket!.duration).toBeCloseTo(1.5, 3);
+	expect(new TextDecoder().decode(vttPacket!.data)).toBe('Hello WebVTT');
+
+	const srtSink = new EncodedPacketSink(subTracks[1]!);
+	const srtPacket = await srtSink.getFirstPacket();
+	expect(srtPacket).not.toBeNull();
+	expect(new TextDecoder().decode(srtPacket!.data)).toBe('Hola SRT');
+
+	const assSink = new EncodedPacketSink(subTracks[2]!);
+	const assPacket = await assSink.getFirstPacket();
+	expect(assPacket).not.toBeNull();
+	expect(new TextDecoder().decode(assPacket!.data)).toBe('0,0,Default,,0,0,0,,Konichiwa ASS');
+});

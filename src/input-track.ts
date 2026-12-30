@@ -12,6 +12,7 @@ import {
 	getAudioPreRollDuration,
 	MediaCodec,
 	PCM_AUDIO_CODECS,
+	SubtitleCodec,
 	VideoCodec,
 } from './codec';
 import { determineAudioPacketType, determineVideoPacketType } from './codec-data';
@@ -199,6 +200,11 @@ export abstract class InputTrack {
 	/** Returns true if and only if this track is an audio track. */
 	isAudioTrack(): this is InputAudioTrack {
 		return this instanceof InputAudioTrack;
+	}
+
+	/** Returns true if and only if this track is a subtitle track. */
+	isSubtitleTrack(): this is InputSubtitleTrack {
+		return this instanceof InputSubtitleTrack;
 	}
 
 	/**
@@ -579,6 +585,49 @@ export abstract class InputTrack {
 		return this.hasPairableTrack(async x =>
 			x.isAudioTrack() && (!predicate || await predicate(x)),
 		);
+	}
+}
+
+/**
+ * Represents a subtitle track in an input file.
+ * @group Input files & tracks
+ * @public
+ */
+export class InputSubtitleTrack extends InputTrack {
+	/** @internal */
+	declare _backing: InputSubtitleTrackBacking;
+
+	/** @internal */
+	constructor(input: Input, backing: InputSubtitleTrackBacking) {
+		super(input, backing);
+	}
+
+	get type(): TrackType {
+		return 'subtitle';
+	}
+
+	async getCodec(): Promise<SubtitleCodec | null> {
+		return this._backing.getCodec();
+	}
+
+	get codec(): SubtitleCodec | null {
+		return requireSync(this._backing.getCodec(), 'codec', 'getCodec');
+	}
+
+	async getCodecParameterString(): Promise<string | null> {
+		return this.getCodec();
+	}
+
+	async canDecode(): Promise<boolean> {
+		return false;
+	}
+
+	async determinePacketType(): Promise<PacketType | null> {
+		return 'key';
+	}
+
+	async hasOnlyKeyPackets(): Promise<boolean> {
+		return true;
 	}
 }
 
@@ -1093,6 +1142,10 @@ const toPixelAspectRatio = (num: number, den: number) => {
 
 	return simplifyRational({ num, den });
 };
+
+export interface InputSubtitleTrackBacking extends InputTrackBacking {
+	getCodec(): MaybePromise<SubtitleCodec | null>;
+}
 
 export interface InputAudioTrackBacking extends InputTrackBacking {
 	getType(): 'audio';
